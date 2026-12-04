@@ -244,8 +244,6 @@
       .toast svg { flex-shrink: 0; }
 
       /* ── 列表工具列 / 編輯 ──────────────────────── */
-      .list-tools { display: flex; justify-content: flex-end; padding: 10px 16px 0; }
-      .list-tools[hidden] { display: none; }
       .iBtn.del:hover { background: var(--danger-bg); color: var(--danger); }
       .viewer-edit {
         flex: 1; width: 100%; border: none; outline: none; resize: none;
@@ -296,11 +294,6 @@
             <button class="icon-action" id="setup-btn" type="button" title="設定" aria-label="設定"></button>
           </div>
         </div>
-      </div>
-
-      <!-- 工具列（連接 Dropbox 後顯示） -->
-      <div class="list-tools" id="list-tools" hidden>
-        <button class="btn-retro" id="add-btn" type="button"></button>
       </div>
 
       <!-- 示範橫額 -->
@@ -692,7 +685,6 @@
 
       function renderList() {
         $('demo-banner').classList.toggle('show', isDemo);
-        $('list-tools').hidden = !canWrite();
 
         var colors = assignColors(lines);
         var box = $('notes-list');
@@ -702,7 +694,11 @@
             '<div class="cmd-hint">$ notes --clipboard · 0 lines</div></div>';
           return;
         }
-        box.innerHTML = lines.map(function (t, i) {
+        /* 最新排最前：以倒序顯示（檔案最後一行即最新便箋，排在最頂）；
+           data-i / 行號仍對應檔案內的實際行數，編輯、複製、刪除不受影響 */
+        var order = lines.map(function (_, i) { return i; }).reverse();
+        box.innerHTML = order.map(function (i) {
+          var t = lines[i];
           var num = String(i + 1).padStart(2, '0');
           return '<div class="terminal-card" data-i="' + i + '" role="button" tabindex="0" aria-label="便箋 ' + num + '">' +
             '<span class="card-strip" style="background:' + colors[i] + '" aria-hidden="true"></span>' +
@@ -759,7 +755,6 @@
       $('back-btn').innerHTML = ic('chevron-left') + ' 返回';
       $('copy-open-btn').innerHTML = ic('copy');
       $('open-link-btn').innerHTML = ic('external');
-      $('add-btn').innerHTML = ic('plus') + ' 新增便箋';
       $('edit-btn').innerHTML = ic('edit') + ' 編輯';
       $('btn-copy-uri').innerHTML = ic('copy') + ' 複製';
 
@@ -807,7 +802,6 @@
       $('open-link-btn').addEventListener('click', function () {
         if (openUrl) window.open(openUrl, '_blank', 'noopener');
       });
-      $('add-btn').addEventListener('click', function () { startEdit(-1); });
       $('add-btn-top').addEventListener('click', function () {
         if (!canWrite()) { showToast('請先連接 Dropbox 才能新增便箋', true); return; }
         startEdit(-1);
