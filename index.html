@@ -511,6 +511,20 @@
         });
       }
 
+      /* 供 Dropbox API 使用的分享連結：還原成 www.dropbox.com 的標準形式，
+         只保留 rlkey。normalizeURL 改寫過的 dl.dropbox.com + raw=1 連結
+         會令 sharing API 偵測不到檔案（shared_link_not_found），登入後因而讀不到檔案。 */
+      function apiShareUrl() {
+        if (!url) return '';
+        try {
+          var u = new URL(url);
+          var out = 'https://www.dropbox.com' + u.pathname;
+          var rl = u.searchParams.get('rlkey');
+          if (rl) out += '?rlkey=' + encodeURIComponent(rl);
+          return out;
+        } catch (e) { return url; }
+      }
+
       function resolvePath() {
         if (dbxPath) { resolvedPath = dbxPath; return Promise.resolve(resolvedPath); }
         if (resolvedPath) return Promise.resolve(resolvedPath);
@@ -519,7 +533,7 @@
           return fetch('https://api.dropboxapi.com/2/sharing/get_shared_link_metadata', {
             method: 'POST',
             headers: { 'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url: url })
+            body: JSON.stringify({ url: apiShareUrl() })
           }).then(function (res) {
             if (!res.ok) throw new Error('無法由分享連結偵測檔案路徑，請在設定中填寫檔案路徑（例如 /Clipboard.txt）。');
             return res.json();
@@ -531,20 +545,51 @@
         });
       }
 
+      function downloadByPath(tok, p) {
+        return fetch('https://content.dropboxapi.com/2/files/download', {
+          method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + tok, 'Dropbox-API-Arg': JSON.stringify({ path: p }) }
+        }).then(function (res) {
+          if (!res.ok) throw new Error('Dropbox 下載失敗（' + res.status + '）');
+          return res.text();
+        }).then(function (text) {
+          if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('Dropbox 傳回的不是文字檔案。');
+          return text;
+        });
+      }
+
+      /* 直接以分享連結下載檔案，毋須先偵測檔案路徑；
+         回應標頭 Dropbox-API-Result 帶有檔案在 Dropbox 內的路徑，記下供之後上載使用 */
+      function downloadViaLink(tok) {
+        var link = apiShareUrl();
+        if (!link) return Promise.reject(new Error('尚未設定分享連結。'));
+        var arg = { url: link };
+        if (/\/scl\/fo\//.test(link)) arg.path = dbxPath || '/Clipboard.txt';
+        return fetch('https://content.dropboxapi.com/2/sharing/get_shared_link_file', {
+          method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + tok, 'Dropbox-API-Arg': JSON.stringify(arg) }
+        }).then(function (res) {
+          if (!res.ok) throw new Error('Dropbox 下載失敗（' + res.status + '）');
+          try {
+            var meta = JSON.parse(res.headers.get('Dropbox-API-Result') || 'null');
+            if (meta && (meta.path_lower || meta.path_display)) resolvedPath = meta.path_lower || meta.path_display;
+          } catch (e) {}
+          return res.text();
+        }).then(function (text) {
+          if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('Dropbox 傳回的不是文字檔案。');
+          return text;
+        });
+      }
+
       function apiDownload() {
         return getAccessToken().then(function (tok) {
-          return resolvePath().then(function (p) {
-            return fetch('https://content.dropboxapi.com/2/files/download', {
-              method: 'POST',
-              headers: { 'Authorization': 'Bearer ' + tok, 'Dropbox-API-Arg': JSON.stringify({ path: p }) }
-            }).then(function (res) {
-              if (!res.ok) throw new Error('Dropbox 下載失敗（' + res.status + '）');
-              return res.text();
-            }).then(function (text) {
-              if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('Dropbox 傳回的不是文字檔案。');
-              return text;
+          if (dbxPath) return downloadByPath(tok, dbxPath);
+          if (url) {
+            return downloadViaLink(tok).catch(function () {
+              return resolvePath().then(function (p) { return downloadByPath(tok, p); });
             });
-          });
+          }
+          return resolvePath().then(function (p) { return downloadByPath(tok, p); });
         });
       }
 
@@ -926,7 +971,11 @@
         busy = true;
         if (manual) setStatus('載入中…');
         else if (!isDemo) setStatus('同步中…');
-        var p = useApi ? apiDownload() : fetchText(u);
+        var p = useApi ? apiDownload().catch(function (e) {
+          /* 已登入但 API 讀取失敗時，改以分享連結公開讀取，確保登入後仍讀到內容 */
+          if (u) return fetchText(u);
+          throw e;
+        }) : fetchText(u);
         return p.then(function (text) {
           var changed = text !== lastText;
           lastText = text;
