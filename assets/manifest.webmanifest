@@ -1,0 +1,32 @@
+{
+  "background_color": "#ffffff",
+  "description": "讀取 Dropbox Clipboard.txt 的便箋工具，每個非空行是一張便箋，可新增、編輯及刪除。",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "icon-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "icon-512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "512x512",
+      "src": "icon-maskable-512.png",
+      "type": "image/png"
+    }
+  ],
+  "lang": "zh-Hant-HK",
+  "name": "Terminal Notes",
+  "orientation": "portrait",
+  "scope": "../",
+  "short_name": "Terminal Notes",
+  "start_url": "../",
+  "theme_color": "#ffffff"
+}
