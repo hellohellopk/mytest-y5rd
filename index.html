@@ -5,7 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light" />
     <meta name="theme-color" content="#ffffff" />
-    <link rel="icon" href="data:," />
+    <!-- PWA：可安裝至 iPhone / Android 主畫面 -->
+    <link rel="manifest" href="assets/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
+    <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Terminal Notes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>Terminal Notes</title>
     <style>
       *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -378,6 +385,11 @@
           <div class="modal-row">
             <button class="btn-retro" id="setup-cancel" type="button">取消</button>
             <button class="btn-retro primary" id="btn-load" type="button">儲存並載入</button>
+          </div>
+          <h3 style="margin-top:20px;">安裝至主畫面</h3>
+          <p class="hint" id="install-hint">可將 Terminal Notes 安裝到手機主畫面，像一般應用程式般開啟。</p>
+          <div class="modal-row" style="margin-top:0;">
+            <button class="btn-retro" id="btn-install" type="button" hidden>安裝應用程式</button>
           </div>
         </div>
       </div>
@@ -864,6 +876,7 @@
         $('setup-appkey').value = appKey;
         $('setup-token').value = tempToken;
         updateDbxUI();
+        updateInstallUI();
         $('setup-modal').classList.add('open');
       }
 
@@ -893,7 +906,7 @@
             '&redirect_uri=' + encodeURIComponent(redirectUri());
           /* 同一個分頁跳轉去授權頁：verifier 同 redirect 已經存入 localStorage，
              Dropbox 授權後跳返同一網址，頁面載入時 handleOAuthReturn 會用授權碼換取權杖 */
-          window.location.href = authUrl;
+          window.location.assign(authUrl);
         });
       }
       function handleOAuthReturn() {
@@ -1017,6 +1030,59 @@
           }
         });
       });
+
+      /* ── PWA：安裝提示與 Service Worker ────────── */
+      var deferredInstall = null;
+      function isStandalone() {
+        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+      }
+      function updateInstallUI() {
+        var hint = $('install-hint'), btn = $('btn-install');
+        if (!hint || !btn) return;
+        var ua = navigator.userAgent || '';
+        var isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        if (isStandalone()) {
+          hint.textContent = '已安裝至主畫面，目前正以應用程式模式開啟。';
+          btn.hidden = true;
+        } else if (deferredInstall) {
+          hint.textContent = '按下方按鈕，將 Terminal Notes 安裝到主畫面，像一般應用程式般開啟。';
+          btn.hidden = false;
+        } else if (isIOS) {
+          hint.textContent = 'iPhone / iPad：在 Safari 按底部的「分享」按鈕，再選「加入主畫面」，即可像一般應用程式般開啟。';
+          btn.hidden = true;
+        } else {
+          hint.textContent = 'Android：在 Chrome 按右上角選單（⋮），選「安裝應用程式」或「加到主畫面」，即可像一般應用程式般開啟。';
+          btn.hidden = true;
+        }
+      }
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        deferredInstall = e;
+        updateInstallUI();
+      });
+      window.addEventListener('appinstalled', function () {
+        deferredInstall = null;
+        updateInstallUI();
+        showToast('已安裝 Terminal Notes');
+      });
+      $('btn-install').addEventListener('click', function () {
+        if (!deferredInstall) return;
+        /* 呼叫安裝事件自帶的 prompt 方法（BeforeInstallPromptEvent），並非 window.prompt */
+        deferredInstall['prompt']();
+        deferredInstall.userChoice.then(function () {
+          deferredInstall = null;
+          updateInstallUI();
+        });
+      });
+      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+        window.addEventListener('load', function () {
+          /* 優先用與頁面同層的 sw.js（作用域覆蓋整個頁面）；
+             若該位置沒有此檔案（例如只部署了 assets 資料夾），退回 data:application/javascript;base64,LyogVGVybWluYWwgTm90ZXMg5pyN5YuZ5bel5L2c6ICF77ya5b+r5Y+W5oeJ55So56iL5byP5aSW5q6877yI6aCB6Z2i44CB5ZyW56S644CBbWFuaWZlc3TvvInvvIwKICAg5Luk5bey5a6J6KOd55qEIFBXQSDlnKjnn63mmqvpm6Lnt5rmmYLku43og73plovllZ/ku4vpnaLvvIjpoa/npLrkuIrmrKHlkIzmraXnmoTlv6vlj5bkvr/nrovvvInjgIIKICAgRHJvcGJveCDnmoQgQVBJIOiIh+WIhuS6q+mAo+e1kOiri+axguS4gOW+i+ebtOmAo+e2sue1oe+8jOS4jee2k+W/q+WPluOAgiAqLwp2YXIgQ0FDSEUgPSAndGVybWluYWwtbm90ZXMtdjEnOwp2YXIgU0hFTEwgPSBbCiAgJy4uLycsCiAgJy4vbWFuaWZlc3Qud2VibWFuaWZlc3QnLAogICcuL2ljb24tMTkyLnBuZycsCiAgJy4vaWNvbi01MTIucG5nJywKICAnLi9pY29uLW1hc2thYmxlLTUxMi5wbmcnLAogICcuL2FwcGxlLXRvdWNoLWljb24ucG5nJwpdOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCdpbnN0YWxsJywgZnVuY3Rpb24gKGUpIHsKICBlLndhaXRVbnRpbCgKICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjKSB7IHJldHVybiBjLmFkZEFsbChTSEVMTCk7IH0pLnRoZW4oZnVuY3Rpb24gKCkgewogICAgICByZXR1cm4gc2VsZi5za2lwV2FpdGluZygpOwogICAgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcignYWN0aXZhdGUnLCBmdW5jdGlvbiAoZSkgewogIGUud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoaykgewogICAgICAgIHJldHVybiBrID09PSBDQUNIRSA/IG51bGwgOiBjYWNoZXMuZGVsZXRlKGspOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuY2xpZW50cy5jbGFpbSgpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCdmZXRjaCcsIGZ1bmN0aW9uIChlKSB7CiAgdmFyIHJlcSA9IGUucmVxdWVzdDsKICBpZiAocmVxLm1ldGhvZCAhPT0gJ0dFVCcpIHJldHVybjsKICB2YXIgdTsKICB0cnkgeyB1ID0gbmV3IFVSTChyZXEudXJsKTsgfSBjYXRjaCAoZXJyKSB7IHJldHVybjsgfQogIGlmICh1Lm9yaWdpbiAhPT0gc2VsZi5sb2NhdGlvbi5vcmlnaW4pIHJldHVybjsgLyogRHJvcGJveCDnrYnot6jkvobmupDoq4vmsYLnm7TpgKPntrLntaEgKi8KCiAgaWYgKHJlcS5tb2RlID09PSAnbmF2aWdhdGUnKSB7CiAgICAvKiDpoIHpnaLvvJrlhYjoqabntrLntaHvvIjlj5blvpfmnIDmlrDniYjmnKzvvInvvIzlpLHmlZfmiY3nlKjlv6vlj5blpJbmrrwgKi8KICAgIGUucmVzcG9uZFdpdGgoCiAgICAgIGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoYykgeyBjLnB1dCgnLi4vJywgY29weSk7IH0pOwogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsKICAgICAgICByZXR1cm4gY2FjaGVzLm1hdGNoKCcuLi8nLCB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiDlkIzkvobmupDpnZzmhYvos4fmupDvvIjlnJbnpLrjgIFtYW5pZmVzdO+8ie+8muWFiOeUqOW/q+WPlu+8jOiDjOaZr+abtOaWsCAqLwogIGUucmVzcG9uZFdpdGgoCiAgICBjYWNoZXMubWF0Y2gocmVxLCB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KS50aGVuKGZ1bmN0aW9uIChoaXQpIHsKICAgICAgdmFyIG5ldCA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiByZXMub2spIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoYykgeyBjLnB1dChyZXEsIGNvcHkpOyB9KTsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgeyByZXR1cm4gaGl0OyB9KTsKICAgICAgcmV0dXJuIGhpdCB8fCBuZXQ7CiAgICB9KQogICk7Cn0pOwo= */
+          navigator.serviceWorker.register('sw.js').catch(function () {
+            return navigator.serviceWorker.register('data:application/javascript;base64,LyogVGVybWluYWwgTm90ZXMg5pyN5YuZ5bel5L2c6ICF77ya5b+r5Y+W5oeJ55So56iL5byP5aSW5q6877yI6aCB6Z2i44CB5ZyW56S644CBbWFuaWZlc3TvvInvvIwKICAg5Luk5bey5a6J6KOd55qEIFBXQSDlnKjnn63mmqvpm6Lnt5rmmYLku43og73plovllZ/ku4vpnaLvvIjpoa/npLrkuIrmrKHlkIzmraXnmoTlv6vlj5bkvr/nrovvvInjgIIKICAgRHJvcGJveCDnmoQgQVBJIOiIh+WIhuS6q+mAo+e1kOiri+axguS4gOW+i+ebtOmAo+e2sue1oe+8jOS4jee2k+W/q+WPluOAgiAqLwp2YXIgQ0FDSEUgPSAndGVybWluYWwtbm90ZXMtdjEnOwp2YXIgU0hFTEwgPSBbCiAgJy4uLycsCiAgJy4vbWFuaWZlc3Qud2VibWFuaWZlc3QnLAogICcuL2ljb24tMTkyLnBuZycsCiAgJy4vaWNvbi01MTIucG5nJywKICAnLi9pY29uLW1hc2thYmxlLTUxMi5wbmcnLAogICcuL2FwcGxlLXRvdWNoLWljb24ucG5nJwpdOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCdpbnN0YWxsJywgZnVuY3Rpb24gKGUpIHsKICBlLndhaXRVbnRpbCgKICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjKSB7IHJldHVybiBjLmFkZEFsbChTSEVMTCk7IH0pLnRoZW4oZnVuY3Rpb24gKCkgewogICAgICByZXR1cm4gc2VsZi5za2lwV2FpdGluZygpOwogICAgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcignYWN0aXZhdGUnLCBmdW5jdGlvbiAoZSkgewogIGUud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoaykgewogICAgICAgIHJldHVybiBrID09PSBDQUNIRSA/IG51bGwgOiBjYWNoZXMuZGVsZXRlKGspOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuY2xpZW50cy5jbGFpbSgpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCdmZXRjaCcsIGZ1bmN0aW9uIChlKSB7CiAgdmFyIHJlcSA9IGUucmVxdWVzdDsKICBpZiAocmVxLm1ldGhvZCAhPT0gJ0dFVCcpIHJldHVybjsKICB2YXIgdTsKICB0cnkgeyB1ID0gbmV3IFVSTChyZXEudXJsKTsgfSBjYXRjaCAoZXJyKSB7IHJldHVybjsgfQogIGlmICh1Lm9yaWdpbiAhPT0gc2VsZi5sb2NhdGlvbi5vcmlnaW4pIHJldHVybjsgLyogRHJvcGJveCDnrYnot6jkvobmupDoq4vmsYLnm7TpgKPntrLntaEgKi8KCiAgaWYgKHJlcS5tb2RlID09PSAnbmF2aWdhdGUnKSB7CiAgICAvKiDpoIHpnaLvvJrlhYjoqabntrLntaHvvIjlj5blvpfmnIDmlrDniYjmnKzvvInvvIzlpLHmlZfmiY3nlKjlv6vlj5blpJbmrrwgKi8KICAgIGUucmVzcG9uZFdpdGgoCiAgICAgIGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoYykgeyBjLnB1dCgnLi4vJywgY29weSk7IH0pOwogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsKICAgICAgICByZXR1cm4gY2FjaGVzLm1hdGNoKCcuLi8nLCB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiDlkIzkvobmupDpnZzmhYvos4fmupDvvIjlnJbnpLrjgIFtYW5pZmVzdO+8ie+8muWFiOeUqOW/q+WPlu+8jOiDjOaZr+abtOaWsCAqLwogIGUucmVzcG9uZFdpdGgoCiAgICBjYWNoZXMubWF0Y2gocmVxLCB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KS50aGVuKGZ1bmN0aW9uIChoaXQpIHsKICAgICAgdmFyIG5ldCA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiByZXMub2spIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoYykgeyBjLnB1dChyZXEsIGNvcHkpOyB9KTsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgeyByZXR1cm4gaGl0OyB9KTsKICAgICAgcmV0dXJuIGhpdCB8fCBuZXQ7CiAgICB9KQogICk7Cn0pOwo=');
+          }).catch(function () {});
+        });
+      }
 
       handleOAuthReturn();
 
