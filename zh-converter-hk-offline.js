@@ -2,8 +2,8 @@
 // @name         簡體轉香港繁體（OpenCC 完整字典・離線版）
 // @name:en      Simplified to Hong Kong Traditional Chinese (OpenCC Complete Offline)
 // @namespace    https://github.com/secretwebmaster/chinese-converter-js
-// @version      4.1.0
-// @description  完全離線：OpenCC 1.0.5 完整字典已內嵌，將簡體中文轉為香港繁體中文。
+// @version      4.2.0
+// @description  完全離線：只將簡體中文轉為香港繁體，略過其他語言。
 // @description:en Fully offline: OpenCC 1.0.5 full dictionary is bundled to convert Simplified Chinese to Hong Kong Traditional Chinese.
 // @author       BYVoid, secretwebmaster
 // @match        *://*/*
@@ -465,6 +465,61 @@
     to: 'hk'     // 繁體（香港標準）
   });
 
+  // Build small character sets from OpenCC's bundled source dictionary.
+  const simplifiedCharacters = new Set();
+  const traditionalCharacters = new Set();
+  const sourceDictionary = OpenCC.Locale?.from?.cn?.[0];
+  if (typeof sourceDictionary === 'string') {
+    for (let start = 0; start < sourceDictionary.length;) {
+      const separator = sourceDictionary.indexOf(' ', start);
+      if (separator < 0) break;
+      const pipe = sourceDictionary.indexOf('|', separator + 1);
+      const end = pipe < 0 ? sourceDictionary.length : pipe;
+      const source = sourceDictionary.slice(start, separator);
+      const target = sourceDictionary.slice(separator + 1, end);
+      start = end + 1;
+      if (!source || !target) continue;
+      for (const character of source) simplifiedCharacters.add(character);
+      if (source !== target) {
+        for (const character of target) traditionalCharacters.add(character);
+      }
+    }
+  }
+
+  function getLanguageHint(element) {
+    for (let el = element; el; el = el.parentElement) {
+      const lang = el.getAttribute?.('lang')?.trim();
+      if (lang) return lang.replace(/_/g, '-').toLowerCase();
+    }
+    return '';
+  }
+
+  function containsSimplifiedCharacter(text, requireDistinct = false) {
+    for (const character of text) {
+      if (simplifiedCharacters.has(character) &&
+          (!requireDistinct || !traditionalCharacters.has(character))) return true;
+    }
+    return false;
+  }
+
+  function shouldConvertSimplifiedChinese(text, element) {
+    if (!/[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(text)) return false;
+    if (!simplifiedCharacters.size || !traditionalCharacters.size) return false;
+
+    const lang = getLanguageHint(element);
+    if (lang) {
+      if (!/^zh(?:-|$)/.test(lang)) return false;
+      if (/^zh-(?:hant|tw|hk|mo|cht)(?:-|$)/.test(lang)) return false;
+      if (/^zh-(?:hans|cn|sg|chs)(?:-|$)/.test(lang)) {
+        return containsSimplifiedCharacter(text);
+      }
+    }
+
+    // Unlabelled or generic zh text needs a simplified-specific character.
+    if (/[\u3040-\u30FF\u31F0-\u31FF\u1100-\u11FF\uAC00-\uD7AF]/.test(text)) return false;
+    return containsSimplifiedCharacter(text, true);
+  }
+
   // ==================== DOM 遍歷轉換 ====================
   function shouldSkipNode(node) {
     if (!node.parentNode) return false;
@@ -483,6 +538,7 @@
   function convertTextNode(node) {
     if (!node.nodeValue || !node.nodeValue.trim()) return;
     if (shouldSkipNode(node)) return;
+    if (!shouldConvertSimplifiedChinese(node.nodeValue, node.parentElement)) return;
 
     try {
       const converted = converter(node.nodeValue);
@@ -504,6 +560,7 @@
 
       try {
         const value = el.getAttribute(name);
+        if (!shouldConvertSimplifiedChinese(value, el)) continue;
         const converted = converter(value);
 
         if (converted !== value) {
